@@ -666,13 +666,17 @@ const aktifPada=d=>!!aturan.length&&d>=aturan[0].mulai;
 function hitungHari(a,{rutin=0,proyek=0,bensin=0,talangan=0}={}){
   let sisa=rutin;
   const ambil=n=>{const v=Math.min(n,sisa);sisa-=v;return v;};
-  const h={a,rutin,proyek,bensin,bensinIsi:ambil(bensin),wajib:{},persen:{},tWajib:{},tBensin:0,talangan:0};
+  const h={a,rutin,proyek,bensin,bensinIsi:ambil(bensin),wajib:{},persen:{},tWajib:{},tBensin:0,talangan:0,pakai:0};
   for(const w of a.wajib)h.wajib[w.id]=ambil(w.jumlah);
   h.sisa=sisa;
   let bagi=0;
   for(const p of a.persen)if(p.id!=="simpan"){const v=Math.floor(h.sisa*Math.round(p.nilai*100)/10000);h.persen[p.id]=v;bagi+=v;}
   h.persen.simpan=h.sisa-bagi;            // termasuk selisih pembulatan
   h.modal=a.wajib.reduce((s,w)=>s+w.jumlah,0);
+  // Kalau uang rutin belum cukup, uang proyek menutup kekurangannya dulu; sisanya 100% ke Simpan/Bayar
+  const dariProyek=n=>{const v=Math.min(n,proyek-h.pakai);h.pakai+=v;return v;};
+  h.bensinIsi+=dariProyek(bensin-h.bensinIsi);
+  for(const w of a.wajib)h.wajib[w.id]+=dariProyek(w.jumlah-h.wajib[w.id]);
   h.terisi=jml(h.wajib);
   const kurang=bensin-h.bensinIsi+h.modal-h.terisi;
   // Talangan tidak pernah lebih besar dari kekurangannya; lebihnya otomatis kembali ke Simpan/Bayar
@@ -713,7 +717,7 @@ function isiHari(h){
   const o={};
   for(const id in h.wajib)o[id]=h.wajib[id]+h.tWajib[id];
   for(const id in h.persen)o[id]=(o[id]||0)+h.persen[id];
-  o.simpan+=h.proyek-h.talangan;
+  o.simpan+=h.proyek-h.pakai-h.talangan;
   o.bensin=h.tBensin;
   return o;
 }
@@ -750,7 +754,7 @@ function renderHari(){
   if(aturan[0].mulai>kini)s+=`<section class="card"><p class="insight">Pembagian otomatis mulai berlaku <b>${tglLabel(aturan[0].mulai)}</b>.</p></section>`;
   else{
     const next=h.a.wajib.find(w=>h.wajib[w.id]+h.tWajib[w.id]<w.jumlah),isi=h.terisi+jml(h.tWajib);
-    s+=`<section class="card"><p class="sec-title">Modal wajib hari ini</p><div class="angka"><b>${rp(isi)}</b> dari ${rp(h.modal)}</div>${bar(isi,h.modal)}<p class="insight">${next?`Kurang <b>${rp(h.modal-isi)}</b>. Berikutnya: ${esc(next.nama)}.`:"<b>Lunas.</b> Uang rutin berikutnya langsung dibagi persentase."}</p><div class="prow" style="border:0;padding:10px 0 0"><span>⛽ Bensin hari ini${h.bensin>h.bensinIsi+h.tBensin?` <small>baru tertutup ${rp(h.bensinIsi+h.tBensin)}</small>`:""}</span><b>${rp(h.bensin)}</b></div>${hit.kurang.length?`<button class="link" data-kantong="1">${hit.kurang.length} hari sebelumnya belum tertutup. Lihat</button>`:""}</section>`;
+    s+=`<section class="card"><p class="sec-title">Modal wajib hari ini</p><div class="angka"><b>${rp(isi)}</b> dari ${rp(h.modal)}</div>${bar(isi,h.modal)}<p class="insight">${next?`Kurang <b>${rp(h.modal-isi)}</b>. Berikutnya: ${esc(next.nama)}.`:h.pakai?`<b>Lunas</b>, dibantu uang proyek ${rp(h.pakai)}. Uang rutin berikutnya menggantikannya dulu.`:"<b>Lunas.</b> Uang rutin berikutnya langsung dibagi persentase."}</p><div class="prow" style="border:0;padding:10px 0 0"><span>⛽ Bensin hari ini${h.bensin>h.bensinIsi+h.tBensin?` <small>baru tertutup ${rp(h.bensinIsi+h.tBensin)}</small>`:""}</span><b>${rp(h.bensin)}</b></div>${hit.kurang.length?`<button class="link" data-kantong="1">${hit.kurang.length} hari sebelumnya belum tertutup. Lihat</button>`:""}</section>`;
   }
   el.innerHTML=s;
 }
@@ -847,7 +851,7 @@ function tanya(html){
 $("qBg").onclick=e=>{const b=e.target.closest("[data-v]");if(b)qSelesai?.(b.dataset.v);else if(e.target===$("qBg"))qSelesai?.("");};
 const batalBtn='<div class="actions"><button class="btn sec" data-v="">Batal</button></div>';
 const kalimat=t=>`<div class="bub">${esc(t.deskripsi)} · ${rp(t.jumlah)}</div>`;
-const tanyaUang=t=>tanya(`<h2>Ini uang apa?</h2>${kalimat(t)}<button class="opt" data-v="rutin"><b>Rutin</b><small>ShopeeFood dan sejenisnya. Ikut urutan pembagian.</small></button><button class="opt" data-v="proyek"><b>Proyek</b><small>Web, editing. Semua ke Simpan/Bayar.</small></button>${batalBtn}`);
+const tanyaUang=t=>tanya(`<h2>Ini uang apa?</h2>${kalimat(t)}<button class="opt" data-v="rutin"><b>Rutin</b><small>ShopeeFood dan sejenisnya. Ikut urutan pembagian.</small></button><button class="opt" data-v="proyek"><b>Proyek</b><small>Web, editing. Menutup modal wajib yang masih kurang, sisanya ke Simpan/Bayar.</small></button>${batalBtn}`);
 function tanyaPot(t,saldo){
   const dulu=["primer","sekunder","tersier","pegangan"],ids=idAktif(),urut=[...dulu.filter(i=>ids.includes(i)),...ids.filter(i=>!dulu.includes(i))];
   return tanya(`<h2>Ambil dari kantong mana?</h2>${kalimat(t)}<div class="pilih">${urut.map(id=>`<button class="chip" data-v="${esc(id)}">${esc(potLabel(id))} · ${rp(saldo[id]||0)}</button>`).join("")}<button class="chip" data-v="bensin">⛽ Bensin</button><button class="chip" data-v="luar">Di luar kantong</button></div>${batalBtn}`);
@@ -881,17 +885,17 @@ async function rincian(items,sebelum){
   const tot=masuk.reduce((s,t)=>s+t.jumlah,0);let s="";
   for(const d of [...new Set(masuk.map(t=>t.waktu.slice(0,10)))]){
     const h=hit.hari[d],o=sebelum.hari[d]||hitungHari(h.a);
-    const mR=masuk.filter(t=>t.waktu.startsWith(d)&&t.uang==="rutin").reduce((x,t)=>x+t.jumlah,0),mP=h.proyek-o.proyek;
+    const mR=masuk.filter(t=>t.waktu.startsWith(d)&&t.uang==="rutin").reduce((x,t)=>x+t.jumlah,0),mP=h.proyek-o.proyek,dP=(h.proyek-h.pakai)-(o.proyek-o.pakai);
     s+=`<p class="insight" style="margin:10px 0 4px"><b>${tglLabel(d)}</b>${h.rutin>mR&&mR?` · total rutin hari itu ${rp(h.rutin)}`:""}</p>`;
-    if(mR){
+    {
       const dB=h.bensinIsi-o.bensinIsi,w=h.a.wajib.map(x=>[x,h.wajib[x.id]-(o.wajib[x.id]||0)]).filter(x=>x[1]),dS=h.sisa-o.sisa;
       if(dB)s+=prow("⛽ Bensin",rp(dB));
       const dW=w.reduce((x,y)=>x+y[1],0),lunas=h.terisi>=h.modal;
-      s+=prow(`<b>📌 Modal wajib</b> <small>${lunas?"lunas":"kurang "+rp(h.modal-h.terisi)}</small>`,rp(dW))+`<div class="sub">${w.map(([x,v])=>prow(esc(x.emoji+" "+x.nama),rp(v))).join("")}</div>`;
+      if(dW||mR)s+=prow(`<b>📌 Modal wajib</b> <small>${lunas?"lunas":"kurang "+rp(h.modal-h.terisi)}</small>`,rp(dW))+`<div class="sub">${w.map(([x,v])=>prow(esc(x.emoji+" "+x.nama),rp(v))).join("")}</div>`;
       if(dS)s+=prow("<b>Sisa dibagi persentase</b>",rp(dS))+`<div class="sub">${h.a.persen.map(p=>prow(`${esc(p.emoji+" "+p.nama)} <small>${p.nilai.toLocaleString("id-ID")}%</small>`,rp(h.persen[p.id]-(o.persen[p.id]||0)))).join("")}</div>`;
       if(o.talangan>h.talangan)s+=`<p class="insight" style="margin:10px 0">Talangan <b>${rp(o.talangan-h.talangan)}</b> kembali ke Simpan/Bayar.</p>`;
     }
-    if(mP)s+=prow("🏠 Simpan/Bayar <small>uang proyek, 100%</small>",rp(mP));
+    if(dP)s+=prow(`🏠 Simpan/Bayar <small>${mP?"sisa uang proyek":"uang proyek yang tadi menutup kekurangan"}</small>`,rp(dP));
   }
   const v=await tanya(`<h2>Masuk ${rp(tot)} sudah dibagi</h2>${s}${prow("<b>Total</b>",rp(tot))}<div class="actions"><button class="btn sec" data-v="batal">Batal catat</button><button class="btn pri" data-v="ok">Oke</button></div>`);
   if(v==="batal")await batalkan(items.map(t=>t.id));
