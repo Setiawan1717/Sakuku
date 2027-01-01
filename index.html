@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Sakuku — Catatan Keuangan</title>
+<meta name="claude:search" content="Aplikasi catatan keuangan pribadi berbahasa Indonesia. Ketik kalimat biasa untuk mencatat uang masuk dan keluar, lalu uang masuk dibagi otomatis ke kantong. Ada saldo kantong, target tabungan, laporan harian, mingguan, bulanan, dan grafik. Dulu bernama Dompetku.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <style>
@@ -963,9 +964,17 @@ $("fTarget").onsubmit=e=>{e.preventDefault();const dari=$("tDari").value,sampai=
 $("fPertama").onsubmit=async e=>{e.preventDefault();const mulai=$("pMulai").value;if(!mulai||mulai===aturan[0].mulai)return;await simpanAtur({...aturan[0],mulai},"Tanggal mulai diubah ke "+tglLabel(mulai)+".");bukaAtur();};
 /* cadangan */
 const isiCadangan=()=>JSON.stringify({aplikasi:"Sakuku",versi:1,dibuat:localISO(nowWIB()),data:docs});
-$("cUnduh").onclick=()=>{
+$("cUnduh").onclick=async()=>{
+  const nama=`sakuku-cadangan-${hariIni()}.json`;
+  if(window.claude){   // claude.ai memblokir unduhan biasa
+    let dl=null;try{dl=await window.claude.use("downloads");}catch(e){}
+    if(!dl)return toast("Unduh tidak tersedia di sini. Pakai Salin teks.");
+    try{await dl.save({filename:nama,data:isiCadangan()});toast(`Cadangan ${docs.length} data diunduh.`);}
+    catch(e){toast("File belum tersimpan. Coba lagi, atau pakai Salin teks.");}
+    return;
+  }
   const u=URL.createObjectURL(new Blob([isiCadangan()],{type:"application/json"})),a=document.createElement("a");
-  a.href=u;a.download=`sakuku-cadangan-${hariIni()}.json`;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),5000);
+  a.href=u;a.download=nama;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),5000);
   toast(`Cadangan ${docs.length} data dibuat. Kalau file tidak muncul, pakai Salin teks.`);
 };
 $("cSalin").onclick=async()=>{const s=isiCadangan();try{await navigator.clipboard.writeText(s);toast("Cadangan tersalin. Tempel di catatan atau Google Drive.");}catch(e){$("cTeks").value=s;$("cTeks").select();toast("Salin manual dari kotak teks di bawah.");}};
