@@ -10,9 +10,9 @@ Kategori, jumlah, sumber dana (Cash, GoPay, DANA, bank, dll.), tanggal, dan jam 
 
 - **Catat dengan kalimat**: satu kalimat bisa berisi beberapa transaksi, paham bahasa santai ("goceng", "1,5jt", "tadi pagi", "kemarin").
 - **Tiga jenis transaksi**: pengeluaran, pemasukan, dan pindah dana (top up e-wallet, tarik tunai).
-- **Saldo per sumber** dan total saldo.
-- **Pembagian otomatis ke kantong**: uang Rutin menutup bensin hari itu, lalu modal wajib harian secara berurutan, dan sisanya dibagi persentase. Uang Proyek menutup dulu bensin dan modal wajib yang masih kurang hari itu, lalu sisanya 100% ke Simpan/Bayar. Kalau transaksi diubah, hari itu dihitung ulang dari awal.
-- **Talangan, daftar pindah Bank Jago, dan target Simpan/Bayar** ada di tab Kantong. Web hanya mencatat, uangnya dipindah sendiri.
+- **Total saldo** dan saldo kantong (atau saldo per sumber selama kantong belum diaktifkan).
+- **Kantong**: semua uang masuk terkumpul di Simpan/Bayar. Tombol "Pindahkan sekarang" mengisi modal wajib hari itu secara berurutan, dan tombol jatah persentase membagi uang yang belum dibagi. Bensin langsung memotong Simpan/Bayar. Tidak ada yang pindah sebelum tombolnya ditekan.
+- **Hari yang belum terisi, ceklis pindah Bank Jago, riwayat pindah, dan target Simpan/Bayar** ada di tab Kantong. Web hanya mencatat, uangnya dipindah sendiri.
 - **Pengaturan (⚙️)**: tanggal mulai, modal wajib, persentase, saldo awal, target, serta cadangkan dan pulihkan data. Perubahan aturan hanya berlaku ke depan.
 - **Laporan harian, mingguan, dan bulanan**:
   - grafik pemasukan vs pengeluaran per hari (mingguan) dan per pekan (bulanan),
