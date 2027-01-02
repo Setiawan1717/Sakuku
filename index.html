@@ -88,6 +88,7 @@ label{display:block;font-size:12px;font-weight:700;color:var(--muted);margin:10p
 .actions{display:flex;gap:8px;margin-top:18px}
 .btn{flex:1;border:0;border-radius:12px;padding:12px;font-weight:700}
 .btn.pri{background:var(--accent);color:#fff}.btn.del{background:var(--red-soft);color:var(--red);flex:0 0 auto;padding:12px 16px}.btn.sec{background:var(--bg)}
+.btn.tarik{display:block;width:100%;margin-top:12px;background:#fff;color:#16201b}.btn.tarik.hidden{display:none}
 .tools{display:flex;gap:8px;margin-top:4px}
 .tools button{border:1px solid var(--line);background:var(--card);border-radius:10px;padding:7px 11px;font-size:13px;font-weight:600}
 .hidden{display:none!important}
@@ -190,6 +191,7 @@ details.buka>summary span{flex:1}
       <div class="pill"><small>Masuk bulan ini</small><b id="inM">Rp0</b></div>
       <div class="pill"><small>Keluar bulan ini</small><b id="outM">Rp0</b></div>
     </div>
+    <button class="btn tarik hidden" id="bTarik">💵 Tarik uang</button>
   </section>
 
   <div id="hHari"></div>
@@ -351,11 +353,11 @@ details.buka>summary span{flex:1}
 
 <script>
 const CATS = {
-  keluar:["Makan & Minum","Transportasi","Belanja","Pulsa & Internet","Pendidikan","Organisasi","Hiburan","Kesehatan","Tagihan & Kos","Donasi & Hadiah","Lainnya"],
+  keluar:["Makan & Minum","Transportasi","Belanja","Pulsa & Internet","Pendidikan","Organisasi","Hiburan","Kesehatan","Tagihan & Kos","Donasi & Hadiah","Tarik Uang","Lainnya"],
   masuk:["Uang Saku/Kiriman","Gaji/Honor","Jasa/Proyek","Penjualan","Hadiah","Beasiswa","Lainnya"],
   pindah:["Pindah Dana"]
 };
-const ICON = {"Makan & Minum":"🍜","Transportasi":"🛵","Belanja":"🛍️","Pulsa & Internet":"📶","Pendidikan":"📚","Organisasi":"🗂️","Hiburan":"🎮","Kesehatan":"💊","Tagihan & Kos":"🏠","Donasi & Hadiah":"🎁","Uang Saku/Kiriman":"💌","Gaji/Honor":"💼","Jasa/Proyek":"💻","Penjualan":"🏷️","Hadiah":"🎁","Beasiswa":"🎓","Pindah Dana":"🔁","Lainnya":"•"};
+const ICON = {"Makan & Minum":"🍜","Transportasi":"🛵","Belanja":"🛍️","Pulsa & Internet":"📶","Pendidikan":"📚","Organisasi":"🗂️","Hiburan":"🎮","Kesehatan":"💊","Tagihan & Kos":"🏠","Donasi & Hadiah":"🎁","Uang Saku/Kiriman":"💌","Gaji/Honor":"💼","Jasa/Proyek":"💻","Penjualan":"🏷️","Hadiah":"🎁","Beasiswa":"🎓","Pindah Dana":"🔁","Tarik Uang":"💵","Lainnya":"•"};
 const DEFAULT_SRC = ["Cash","GoPay","OVO","DANA","ShopeePay","Bank"];
 const BULAN = ["Januari","Februari","Maret","April","Mei","Juni","Juli","Agustus","September","Oktober","November","Desember"];
 const HARI = ["Minggu","Senin","Selasa","Rabu","Kamis","Jumat","Sabtu"];
@@ -458,6 +460,7 @@ function renderHome(){
   $("inM").textContent=rp(inM);
   $("outM").textContent=rp(outM);
 
+  $("bTarik").classList.toggle("hidden",!aturan.length);
   renderHari();
 
   const srcEntries=aturan.length?ringkasPot():Object.entries(bal).filter(([,v])=>v!==0).sort((a,b)=>b[1]-a[1]);
@@ -869,6 +872,28 @@ async function talangi(d){
   try{await store.save(t);const k=hit.hari[d].kurang,c=tetapHari(d)-tadi;toast(`${rp(jumlah)} ${c?`untuk kantong wajib, ${rp(c)} di antaranya tetap di Simpan/Bayar buat cicil minus.`:"pindah ke kantong wajib."}${k>0?` Masih kurang ${rp(k)}.`:""}`,{undo:[t.id]});}catch(e){gagal(e);}
   sibuk=false;
 }
+// Tarik uang: isi kantong berkurang dan tercatat sebagai uang keluar
+async function tarikUang(){
+  if(sibuk||!store||!aturan.length)return;
+  const ids=[...new Set(["simpan",...idAktif(),...[...meta.keys()].filter(id=>saldoPot(id)>0)])];
+  let n=0,pot="simpan",cat="";
+  const q=tanya(`<h2>Tarik uang</h2><label for="tkN">Jumlah (Rp)</label><input class="f" id="tkN" inputmode="numeric" placeholder="0"><label for="tkP">Tarik dari kantong</label><select class="f" id="tkP">${ids.map(id=>`<option value="${esc(id)}">${esc(potLabel(id))} · ${rp(saldoPot(id))}</option>`).join("")}</select><label for="tkC">Buat apa</label><input class="f" id="tkC" maxlength="80" placeholder="opsional"><div id="tkR" style="margin-top:12px"></div><div class="actions"><button class="btn sec" data-v="">Batal</button><button class="btn pri" id="tkY" data-v="ya">Tarik sekarang</button></div>`);
+  const segar=()=>{
+    const isi=saldoPot(pot),sisa=isi-n;
+    $("tkR").innerHTML=prow("Isi sekarang",rp(isi))+prow("Setelah ditarik",sisa<0?`<span style="color:var(--red)">${rp(sisa)}</span>`:rp(sisa));
+    $("tkY").disabled=!n;$("tkY").style.opacity=n?"":".5";
+  };
+  $("tkN").oninput=e=>{fmtIn(e);n=digits(e.target.value);segar();};
+  $("tkP").onchange=e=>{pot=e.target.value;segar();};
+  $("tkC").oninput=e=>{cat=e.target.value;};
+  segar();$("tkN").focus();
+  if(await q!=="ya"||!n||sibuk)return;
+  const t={id:uid(),tipe:"keluar",kategori:"Tarik Uang",jumlah:n,deskripsi:cat.trim()||"Tarik uang",sumber:"",tujuan:"",waktu:localISO(nowWIB()).slice(0,16),catatan:"",kantong:pot,teks:"",dibuat:Date.now()};
+  if(!await lengkapiTx(t,txs))return;
+  sibuk=true;
+  try{await store.save(t);toast(`${rp(n)} ditarik dari ${potLabel(t.kantong)}. Sisa ${rp(saldoPot(t.kantong==="bensin"?"simpan":t.kantong))}.`,{undo:[t.id]});}catch(e){gagal(e);}
+  sibuk=false;
+}
 async function masukkanLama(){
   const {l,n}=catatanLama();if(sibuk||!store||n<=0)return;
   sibuk=true;
@@ -921,6 +946,7 @@ $("pockets").addEventListener("click",async e=>{
     hArm=null;try{await store.remove(s.htalang);}catch(err){gagal(err);}
   }
 });
+$("bTarik").onclick=tarikUang;
 $("hHari").onclick=e=>{const s=e.target.closest("button")?.dataset;if(!s)return;if(s.talang)talangi(s.talang);else if(s.jatah)pindahJatah(s.jatah);else if(s.lama)masukkanLama();else if(s.atur)bukaAtur();else if(s.kantong)setTab("kantong");else if(s.lengkapi)lengkapi();};
 // Ganti hari saat halaman dibiarkan terbuka
 setInterval(()=>{if(aturan.length&&hariHitung!==hariIni()&&tab!=="atur"){hitungUlang();render();}},30000);
@@ -1087,7 +1113,8 @@ function buildPrompt(text){
 Waktu sekarang: ${localISO(now)} (hari ${HARI[now.getDay()]}).
 Kategori pengeluaran (tipe "keluar"): ${CATS.keluar.join(", ")}.
 Kategori pemasukan (tipe "masuk"): ${CATS.masuk.join(", ")}.
-Untuk tipe "pindah" (top up e-wallet, tarik tunai, transfer antar dompet sendiri) kategori selalu "Pindah Dana".
+${aturan.length?`Tarik uang atau tarik tunai dari kantong bertipe "keluar" dengan kategori "Tarik Uang", "kantong" = kantong yang ditarik.
+`:""}Untuk tipe "pindah" (top up e-wallet${aturan.length?"":", tarik tunai"}, transfer antar dompet sendiri) kategori selalu "Pindah Dana".
 Sumber dana yang sudah dikenal: ${knownSources().join(", ")}. Pakai nama yang sama persis bila cocok (gopay→GoPay, dana→DANA, tunai/cash/uang kas→Cash, shopee pay→ShopeePay). Nama bank spesifik (BRI, BCA, BNI, Mandiri, Jago, SeaBank, dll) boleh dipakai sebagai sumber baru. Jika sumber tidak disebut, isi "Cash".
 
 Aturan:
@@ -1192,18 +1219,22 @@ function parseLocal(text){
     waktu=readTime(part)||waktu;
     const dari=src.find(x=>["dari","pake","pakai","pakek","via","lewat"].includes(x.kata)),ke=src.find(x=>x!==dari);
     let tipe="keluar",sumber=(dari||src[0])?.nama||"",tujuan="";
-    if(/\b(tarik|ambil) tunai\b/.test(s)){tipe="pindah";tujuan="Cash";sumber=src.find(x=>x.nama!=="Cash")?.nama||"Bank";}
+    const tarik=aturan.length&&/^\s*tarik\b|\b(tarik|ambil) (tunai|uang)\b/.test(s);
+    if(tarik)tipe="keluar";
+    else if(/\b(tarik|ambil) tunai\b/.test(s)){tipe="pindah";tujuan="Cash";sumber=src.find(x=>x.nama!=="Cash")?.nama||"Bank";}
     else if(/\b(pindah|pindahin|pindahkan|transfer|tf)\b/.test(s)&&(potArah(part,"dari")||potArah(part,"ke")))tipe="pindah";
     else if(/\b(top ?up|isi saldo)\b/.test(s)&&ke){tipe="pindah";tujuan=ke.nama;sumber=dari?.nama||"Cash";}
     else if(/\b(pindah|pindahin|transfer|tf)\b/.test(s)&&dari&&ke){tipe="pindah";tujuan=ke.nama;sumber=dari.nama;}
     else if(/\b(gaji|dapat|dapet|dikasih|kiriman|terima|honor|bayaran|jual|untung|beasiswa|transferan|pemasukan)\b|^\s*(uang )?masuk\b/.test(s)||(findUang(s)&&!/\b(beli|bayar|pesan|pesen|jajan|makan|langganan|sewa)\b|bensin/.test(s)))tipe="masuk";
     let kategori=tipe==="pindah"?"Pindah Dana":tipe==="masuk"?(/gaji|honor/.test(s)?"Gaji/Honor":/jual/.test(s)?"Penjualan":/beasiswa/.test(s)?"Beasiswa":findUang(s)==="proyek"?"Jasa/Proyek":findUang(s)?"Gaji/Honor":"Uang Saku/Kiriman"):"Lainnya";
-    if(tipe==="keluar")for(const [k,r] of kw)if(r.test(s)){kategori=k;break;}
+    if(tarik)kategori="Tarik Uang";
+    else if(tipe==="keluar")for(const [k,r] of kw)if(r.test(s)){kategori=k;break;}
     let desc=part.slice(0,a.at)+" "+part.slice(a.end);
     if(tipe!=="pindah")src.forEach(x=>{desc=desc.replace(x.teks," ");});
-    if(aturan.length){desc=desc.replace(reKantong()," ");if(tipe!=="keluar")desc=desc.replace(reArah("dari")," ").replace(reArah("ke")," ");}
+    if(aturan.length){desc=desc.replace(reKantong()," ");if(tarik||tipe!=="keluar")desc=desc.replace(reArah("dari")," ").replace(reArah("ke")," ");}
     desc=desc.replace(WAKTU_RE," ").replace(/\s+/g," ").replace(/^[\s.,]+|[\s.,]+$/g,"")||"Transaksi";
-    return {tipe,deskripsi:desc.charAt(0).toUpperCase()+desc.slice(1),kategori,jumlah:a.n,sumber,tujuan,waktu:waktu||localISO(nowWIB()),catatan:"",...(tipe==="pindah"?{kantong:potArah(part,"dari"),kantongKe:potArah(part,"ke")}:{kantong:tipe==="keluar"?findPot(part):potMasuk(part)})};
+    if(tarik&&/^tarik$/i.test(desc))desc="Tarik uang";
+    return {tipe,deskripsi:desc.charAt(0).toUpperCase()+desc.slice(1),kategori,jumlah:a.n,sumber,tujuan,waktu:waktu||localISO(nowWIB()),catatan:"",...(tipe==="pindah"?{kantong:potArah(part,"dari"),kantongKe:potArah(part,"ke")}:{kantong:tipe==="keluar"?(tarik&&potArah(part,"dari"))||findPot(part):potMasuk(part)})};
   });
   // sumber yang disebut sekali berlaku untuk potongan lain yang tidak menyebutnya
   items.forEach((it,i)=>{if(!it.sumber)it.sumber=items.slice(i+1).find(x=>x.sumber&&x.tipe===it.tipe)?.sumber||items.slice(0,i).reverse().find(x=>x.sumber&&x.tipe===it.tipe)?.sumber||"";});
@@ -1221,7 +1252,7 @@ function bacaKantong(it,tipe,tgl,text){
   }
   if(tipe!=="keluar")return {};
   const k=String(it.kantong||"").trim().toLowerCase();
-  let id=potNama().find(x=>x[0]===k||x[1].toLowerCase()===k)?.[0]||findPot(String(it.deskripsi||""));
+  let id=potNama().find(x=>x[0]===k||x[1].toLowerCase()===k)?.[0]||(it.kategori==="Tarik Uang"?potArah(text,"dari"):"")||findPot(String(it.deskripsi||""));
   if(SEBUT.includes(id)&&!adaKata(text,meta.get(id).nama))id="";   // tiga kantong ini hanya kalau disebut
   return {kantong:id};
 }
