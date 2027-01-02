@@ -882,12 +882,12 @@ async function talangi(d){
   try{await store.save(t);const k=hit.hari[d].kurang,c=tetapHari(d)-tadi;toast(`${rp(jumlah)} ${c?`untuk kantong wajib, ${rp(c)} di antaranya tetap di Simpan/Bayar buat cicil minus.`:"pindah ke kantong wajib."}${k>0?` Masih kurang ${rp(k)}.`:""}`,{undo:[t.id]});}catch(e){gagal(e);}
   sibuk=false;
 }
-// Tarik uang: kantong → Cash. Setor: Cash → kantong. Total saldo tidak berubah, baru berkurang saat cash dibelanjakan
+// Tarik uang: kantong → Cash. Setor: Cash → Simpan/Bayar. Total saldo tidak berubah, baru berkurang saat cash dibelanjakan
 async function tarikUang(setor=false){
   if(sibuk||!store||!aturan.length)return;
   const ids=[...new Set(["simpan",...idAktif(),...[...meta.keys()].filter(id=>saldoPot(id)>0)])].filter(id=>id!=="cash");
   let n=0,pot="simpan";
-  const q=tanya(`<h2>${setor?"Setor cash":"Tarik uang"}</h2><label for="tkN">Jumlah (Rp)</label><input class="f" id="tkN" inputmode="numeric" placeholder="0"><label for="tkP">${setor?"Masuk ke kantong":"Tarik dari kantong"}</label><select class="f" id="tkP">${ids.map(id=>`<option value="${esc(id)}">${esc(potLabel(id))} · ${rp(saldoPot(id))}</option>`).join("")}</select><div id="tkR" style="margin-top:12px"></div><div class="actions"><button class="btn sec" data-v="">Batal</button><button class="btn pri" id="tkY" data-v="ya">${setor?"Setor sekarang":"Tarik sekarang"}</button></div>`);
+  const q=tanya(`<h2>${setor?"Setor cash":"Tarik uang"}</h2><label for="tkN">Jumlah (Rp)</label><input class="f" id="tkN" inputmode="numeric" placeholder="0">${setor?`<p class="insight" style="margin-top:8px">Masuk ke Simpan/Bayar. Dari sana bisa dipindah ke kantong lain, atau dibiarkan saja.</p>`:`<label for="tkP">Tarik dari kantong</label><select class="f" id="tkP">${ids.map(id=>`<option value="${esc(id)}">${esc(potLabel(id))} · ${rp(saldoPot(id))}</option>`).join("")}</select>`}<div id="tkR" style="margin-top:12px"></div><div class="actions"><button class="btn sec" data-v="">Batal</button><button class="btn pri" id="tkY" data-v="ya">${setor?"Setor sekarang":"Tarik sekarang"}</button></div>`);
   const merah=v=>v<0?`<span style="color:var(--red)">${rp(v)}</span>`:rp(v);
   const segar=()=>{
     const k=setor?-n:n;
@@ -895,7 +895,7 @@ async function tarikUang(setor=false){
     $("tkY").disabled=!n;$("tkY").style.opacity=n?"":".5";
   };
   $("tkN").oninput=e=>{fmtIn(e);n=digits(e.target.value);segar();};
-  $("tkP").onchange=e=>{pot=e.target.value;segar();};
+  if(!setor)$("tkP").onchange=e=>{pot=e.target.value;segar();};
   segar();$("tkN").focus();
   if(await q!=="ya"||!n||sibuk)return;
   const t={id:uid(),tipe:"pindah",kategori:"Pindah Dana",jumlah:n,deskripsi:setor?"Setor cash":"Tarik uang",sumber:"",tujuan:"",waktu:localISO(nowWIB()).slice(0,16),catatan:"",kantong:setor?"cash":pot,kantongKe:setor?pot:"cash",teks:"",dibuat:Date.now()};
