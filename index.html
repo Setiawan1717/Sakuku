@@ -684,7 +684,7 @@ function catatanLama(){
   return {l,n:l.reduce((s,t)=>s+(t.tipe==="masuk"?t.jumlah:-t.jumlah),0)};
 }
 function hitungSemua(list){
-  const out={hari:{},saldo:{...awal},kurang:[],perlu:[],sisaBagi:0};
+  const out={hari:{},saldo:{...awal},kurang:[],perlu:[],sisaBagi:0,lebih:0};
   if(!aturan.length)return out;
   const mulai=aturan[0].mulai,per={},tambah=(id,v)=>{out.saldo[id]=(out.saldo[id]||0)+v;};
   let geser=0;
@@ -718,7 +718,9 @@ function hitungSemua(list){
     belum+=h.masuk-h.bensin-h.pindah;
     if(d<kini&&h.kurang>0)out.kurang.push(d);
   }
-  out.sisaBagi=Math.max(0,Math.min(belum,out.saldo.simpan||0)-(out.hari[kini]?.kurang||0));
+  const sisih=out.hari[kini]?.kurang||0;
+  out.sisaBagi=Math.max(0,Math.min(belum,out.saldo.simpan||0)-sisih);
+  out.lebih=Math.max(0,belum-sisih-out.sisaBagi);   // belum dibagi tapi uangnya sudah terpakai, jadi tidak ditagih lagi
   return out;
 }
 // Uang yang pindah dari Simpan/Bayar ke kantong lain pada satu hari
@@ -772,7 +774,7 @@ function renderHari(){
   else{
     const next=h.a.wajib.find(w=>h.wajib[w.id]<w.jumlah),sb=saldoPot("simpan"),bisa=Math.min(Math.max(0,sb),h.kurang),dasar=hit.sisaBagi,jt=jml(bagiJatah(h.a,dasar));
     s+=`<section class="card"><p class="sec-title">Modal wajib hari ini</p><div class="angka"><b>${rp(h.pindah)}</b> dari ${rp(h.modal)}</div>${bar(h.pindah,h.modal)}<p class="insight">${next?`Kurang <b>${rp(h.kurang)}</b>. Berikutnya: ${esc(next.nama)}.`:"<b>Lunas.</b> Semua kantong wajib sudah terisi."}</p>${next?`<div class="actions" style="margin-top:12px"><button class="btn pri" data-talang="${kini}" ${bisa?"":"disabled style='opacity:.5'"}>Pindahkan sekarang</button></div><p class="insight" style="font-size:13px;margin-top:8px">${bisa?`${rp(bisa)} diambil dari Simpan/Bayar (isi ${rp(sb)}).${bisa<h.kurang?" Belum cukup untuk semuanya.":""}`:"Simpan/Bayar sedang kosong."}</p>`:""}<div class="prow" style="border:0;padding:10px 0 0"><span>⛽ Bensin hari ini <small>dari Simpan/Bayar</small></span><b>${rp(h.bensin)}</b></div>${hit.kurang.length?`<button class="link" data-kantong="1">${hit.kurang.length} hari sebelumnya belum terisi. Lihat</button>`:""}</section>`;
-    if(jt)s+=`<section class="card"><p class="sec-title">${namaJatah(h.a)}</p><div class="angka"><b>${rp(dasar)}</b> belum dibagi</div><p class="insight">${esc(h.a.persen.filter(p=>p.id!=="simpan"&&p.nilai).map(p=>p.nama).join(", "))}.${h.kurang?` ${rp(h.kurang)} disisihkan untuk modal wajib hari ini.`:""}</p><div class="actions" style="margin-top:12px"><button class="btn sec" data-jatah="1">Pindahkan ${namaJatah(h.a).toLowerCase()}</button></div></section>`;
+    if(jt)s+=`<section class="card"><p class="sec-title">${namaJatah(h.a)}</p><div class="angka"><b>${rp(dasar)}</b> belum dibagi</div><p class="insight">${esc(h.a.persen.filter(p=>p.id!=="simpan"&&p.nilai).map(p=>p.nama).join(", "))}.${h.kurang?` ${rp(h.kurang)} disisihkan untuk modal wajib hari ini.`:""}</p><div class="actions" style="margin-top:12px"><button class="btn pri" data-jatah="semua">Pindahkan ${namaJatah(h.a).toLowerCase()}</button></div><div class="actions" style="margin-top:8px"><button class="btn sec" data-jatah="sebagian">Sebagian</button><button class="btn sec" data-jatah="biar">Biarkan</button></div><p class="insight" style="font-size:13px;margin-top:8px">Biarkan: uangnya tetap di Simpan/Bayar dan tidak ditagih lagi.</p></section>`;
   }
   el.innerHTML=s;
 }
@@ -821,7 +823,7 @@ function renderPots(){
   s+=`<details class="card buka" data-d="wajib"><summary><span>📌 Wajib <small style="color:var(--muted)">${a.wajib.length} kantong</small></span><b>${merah(a.wajib.reduce((t,x)=>t+saldoPot(x.id),0))}</b></summary><div style="margin-top:8px">${a.wajib.map(x=>prow(`${esc(x.emoji+" "+x.nama)} <small>${rp(x.jumlah)}/hari</small>`,merah(saldoPot(x.id)))).join("")}</div></details>`;
   const lama=[...meta.keys()].filter(id=>!idAktif().includes(id)&&saldoPot(id));
   if(lama.length)s+=`<section class="card"><p class="sec-title">Kantong yang sudah tidak dipakai</p>${lama.map(id=>prow(esc(potLabel(id)),merah(saldoPot(id)))).join("")}</section>`;
-  const rw=[...talang.map(t=>({...t,n:"Modal wajib"})),...jatah.map(t=>({...t,n:"Jatah persentase",jumlah:jml(t.isi)}))].sort((x,y)=>(y.dibuat||0)-(x.dibuat||0));
+  const rw=[...talang.map(t=>({...t,n:"Modal wajib"})),...jatah.map(t=>({...t,n:jml(t.isi)?"Jatah persentase":"Dibiarkan di Simpan/Bayar",jumlah:jml(t.isi)||t.jumlah||0}))].sort((x,y)=>(y.dibuat||0)-(x.dibuat||0));
   if(rw.length)s+=`<details class="card buka" data-d="talang"><summary><span>Riwayat pindah</span></summary><div style="margin-top:8px">${rw.slice(0,20).map(t=>`<div class="prow" style="align-items:center"><span>${t.n}, ${tglLabel(t.tgl)}<br><small>${rp(t.jumlah)}</small></span><button class="btn del" style="padding:8px 10px;font-size:13px" data-htalang="${esc(t.id)}">Hapus</button></div>`).join("")}</div></details>`;
   el.innerHTML=s;
   el.querySelectorAll("details[data-d]").forEach(d=>{d.open=bukaDetail.has(d.dataset.d);d.ontoggle=()=>bukaDetail[d.open?"add":"delete"](d.dataset.d);});
@@ -841,15 +843,30 @@ async function masukkanLama(){
   try{for(const t of l)await store.save({...t,kantong:"simpan"});toast(`${rp(n)} masuk ke Simpan/Bayar.`);}catch(e){gagal(e);}
   sibuk=false;
 }
-async function pindahJatah(){
-  const a=aturanKini(),dasar=hit.sisaBagi,isi=bagiJatah(a,dasar),n=jml(isi);
-  if(sibuk||!store||!n)return;
-  const v=await tanya(`<h2>Pindahkan ${rp(n)}?</h2><p class="insight">Dihitung dari ${rp(dasar)} yang belum dibagi.</p>${a.persen.filter(p=>isi[p.id]).map(p=>prow(`${esc(p.emoji+" "+p.nama)} <small>${p.nilai.toLocaleString("id-ID")}%</small>`,rp(isi[p.id]))).join("")}${prow("🏠 Tetap di Simpan/Bayar",rp(dasar-n))}<div class="actions"><button class="btn sec" data-v="">Batal</button><button class="btn pri" data-v="ya">Pindahkan</button></div>`);
-  if(v!=="ya"||sibuk)return;
-  if(hit.sisaBagi!==dasar)return toast("Saldonya baru berubah. Coba tekan lagi.");
+const rinciJatah=(a,n)=>{const isi=bagiJatah(a,n);return a.persen.filter(p=>p.id!=="simpan"&&p.nilai).map(p=>prow(`${esc(p.emoji+" "+p.nama)} <small>${p.nilai.toLocaleString("id-ID")}%</small>`,rp(isi[p.id]||0))).join("")+prow("🏠 Tetap di Simpan/Bayar",rp(n-jml(isi)));};
+// mode: semua, sebagian (angka diisi sendiri), atau biar (tidak ada yang pindah, tapi dianggap selesai)
+async function pindahJatah(mode){
+  const a=aturanKini(),sisa=hit.sisaBagi;
+  if(sibuk||!store||!sisa)return;
+  let n=sisa;
+  if(mode!=="biar"){
+    const q=tanya(`<h2>${mode==="semua"?`Pindahkan ${rp(jml(bagiJatah(a,sisa)))}?`:"Bagi sebagian"}</h2>${mode==="semua"?`<p class="insight">Dihitung dari ${rp(sisa)} yang belum dibagi.</p>`:`<label for="jN">Berapa yang mau dibagi? (maksimal ${rp(sisa)})</label><input class="f" id="jN" inputmode="numeric" placeholder="0" style="margin-bottom:8px">`}<div id="jR">${rinciJatah(a,mode==="semua"?sisa:0)}</div><p class="warn hidden" id="jE"></p><div class="actions"><button class="btn sec" data-v="">Batal</button><button class="btn pri" id="jY" data-v="ya" ${mode==="semua"?"":"disabled style='opacity:.5'"}>Pindahkan</button></div>`);
+    if(mode==="sebagian"){
+      n=0;
+      $("jN").oninput=e=>{
+        fmtIn(e);n=digits(e.target.value);
+        const lewat=n>sisa,bisa=!lewat&&jml(bagiJatah(a,n))>0;
+        $("jR").innerHTML=rinciJatah(a,lewat?0:n);$("jY").disabled=!bisa;$("jY").style.opacity=bisa?"":".5";
+        errIn("jE",lewat?`Lebih dari yang belum dibagi, ${rp(sisa)}.`:"");
+      };
+      $("jN").focus();
+    }
+    if(await q!=="ya"||sibuk)return;
+  }
+  if(hit.sisaBagi!==sisa)return toast("Saldonya baru berubah. Coba tekan lagi.");
   sibuk=true;
-  const t={id:"j"+uid(),jenis:"jatah",tgl:hariIni(),dasar,isi,dibuat:Date.now()};
-  try{await store.save(t);toast(`${rp(n)} pindah dari Simpan/Bayar.`,{undo:[t.id]});}catch(e){gagal(e);}
+  const isi=mode==="biar"?{}:bagiJatah(a,n),t={id:"j"+uid(),jenis:"jatah",tgl:hariIni(),dasar:n+hit.lebih,jumlah:n,isi,dibuat:Date.now()};
+  try{await store.save(t);toast(mode==="biar"?`${rp(n)} tetap di Simpan/Bayar.`:`${rp(jml(isi))} pindah dari Simpan/Bayar.`,{undo:[t.id]});}catch(e){gagal(e);}
   sibuk=false;
 }
 async function centang(key,on){
@@ -872,7 +889,7 @@ $("pockets").addEventListener("click",async e=>{
     hArm=null;try{await store.remove(s.htalang);}catch(err){gagal(err);}
   }
 });
-$("hHari").onclick=e=>{const s=e.target.closest("button")?.dataset;if(!s)return;if(s.talang)talangi(s.talang);else if(s.jatah)pindahJatah();else if(s.lama)masukkanLama();else if(s.atur)bukaAtur();else if(s.kantong)setTab("kantong");else if(s.lengkapi)lengkapi();};
+$("hHari").onclick=e=>{const s=e.target.closest("button")?.dataset;if(!s)return;if(s.talang)talangi(s.talang);else if(s.jatah)pindahJatah(s.jatah);else if(s.lama)masukkanLama();else if(s.atur)bukaAtur();else if(s.kantong)setTab("kantong");else if(s.lengkapi)lengkapi();};
 // Ganti hari saat halaman dibiarkan terbuka
 setInterval(()=>{if(aturan.length&&hariHitung!==hariIni()&&tab!=="atur"){hitungUlang();render();}},30000);
 
