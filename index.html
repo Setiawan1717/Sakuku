@@ -684,25 +684,25 @@ function catatanLama(){
   return {l,n:l.reduce((s,t)=>s+(t.tipe==="masuk"?t.jumlah:-t.jumlah),0)};
 }
 function hitungSemua(list){
-  const out={hari:{},saldo:{...awal},kurang:[],perlu:[],sisaBagi:0,lebih:0};
+  const out={hari:{},saldo:{...awal},kurang:[],perlu:[],sisaBagi:0,lebih:0,talangan:0,tetap:{}};
   if(!aturan.length)return out;
-  const mulai=aturan[0].mulai,per={},tambah=(id,v)=>{out.saldo[id]=(out.saldo[id]||0)+v;};
+  const mulai=aturan[0].mulai,per={},tambah=(id,v,t)=>{out.saldo[id]=(out.saldo[id]||0)+v;if(t)urut.push({w:t.dibuat||0,id,v});},urut=[];
   let geser=0;
   const hari=d=>per[d]||(per[d]={masuk:0,bensin:0,pindah:0,jatah:{}});
   for(const t of list){
     const d=(t.waktu||"").slice(0,10),pot=potTx(t);
     if(t.tipe==="pindah"){
-      if(meta.has(t.kantong)&&meta.has(t.kantongKe)){tambah(t.kantong,-t.jumlah);tambah(t.kantongKe,t.jumlah);geser+=t.kantong==="simpan"?-t.jumlah:t.kantongKe==="simpan"?t.jumlah:0;}
+      if(meta.has(t.kantong)&&meta.has(t.kantongKe)){tambah(t.kantong,-t.jumlah,t);tambah(t.kantongKe,t.jumlah,t);geser+=t.kantong==="simpan"?-t.jumlah:t.kantongKe==="simpan"?t.jumlah:0;}
       continue;
     }
     if(d<mulai){                          // catatan lama hanya dihitung kalau kantongnya sudah dipilih
-      if(pot){const id=pot==="bensin"?"simpan":pot,v=t.tipe==="masuk"?t.jumlah:-t.jumlah;tambah(id,v);if(id==="simpan"&&(t.tipe==="masuk"||pot==="bensin"))geser+=v;}
+      if(pot){const id=pot==="bensin"?"simpan":pot,v=t.tipe==="masuk"?t.jumlah:-t.jumlah;tambah(id,v,t);if(id==="simpan"&&(t.tipe==="masuk"||pot==="bensin"))geser+=v;}
       continue;
     }
-    if(t.tipe==="masuk"){if(pot==="simpan")hari(d).masuk+=t.jumlah;else if(pot)tambah(pot,t.jumlah);}
+    if(t.tipe==="masuk"){if(pot==="simpan")hari(d).masuk+=t.jumlah;else if(pot)tambah(pot,t.jumlah,t);}
     else if(t.tipe==="keluar"){
       if(t.kantong==="bensin")hari(d).bensin+=t.jumlah;
-      else if(meta.has(t.kantong))tambah(t.kantong,-t.jumlah);
+      else if(meta.has(t.kantong))tambah(t.kantong,-t.jumlah,t);
       else if(t.kantong!=="luar")out.perlu.push(t);
     }
   }
@@ -718,10 +718,35 @@ function hitungSemua(list){
     belum+=h.masuk-h.bensin-h.pindah;
     if(d<kini&&h.kurang>0)out.kurang.push(d);
   }
+  // Kantong yang minus ditalangi Simpan/Bayar, jadi uang yang benar-benar ada di Simpan/Bayar berkurang sebesar minusnya
+  for(const id in out.saldo)if(id!=="simpan"&&out.saldo[id]<0)out.talangan-=out.saldo[id];
+  out.saldo.simpan=(out.saldo.simpan||0)-out.talangan;
+  out.tetap=hitungTetap(urut,mulai);
   const sisih=out.hari[kini]?.kurang||0;
   out.sisaBagi=Math.max(0,Math.min(belum,out.saldo.simpan||0)-sisih);
   out.lebih=Math.max(0,belum-sisih-out.sisaBagi);   // belum dibagi tapi uangnya sudah terpakai, jadi tidak ditagih lagi
   return out;
+}
+// Bagian jatah yang dipakai mencicil minus, per hari dan kantong. Uangnya tetap di Simpan/Bayar.
+// Diurutkan menurut waktu dicatat, supaya jatah yang pindah sebelum kantongnya minus tidak ikut dihitung.
+function hitungTetap(urut,mulai){
+  const tetap={},isi={...awal},terisi={};
+  const masuk=(tgl,o)=>{for(const id in o){
+    const v=Math.min(o[id],Math.max(0,-(isi[id]||0)));
+    if(v>0){const x=tetap[tgl]||(tetap[tgl]={});x[id]=(x[id]||0)+v;}
+    isi[id]=(isi[id]||0)+o[id];
+  }};
+  const semua=[...urut,...talang.map(t=>({w:t.dibuat||0,t})),...jatah.map(j=>({w:j.dibuat||0,j}))].sort((a,b)=>a.w-b.w);
+  for(const e of semua){
+    if(e.id)isi[e.id]=(isi[e.id]||0)+e.v;
+    else if(e.j){if(e.j.tgl>=mulai)masuk(e.j.tgl,e.j.isi);}
+    else if(e.t.tgl>=mulai){
+      const d=e.t.tgl,a=aturanPada(d),x=hitungHari(a,{pindah:terisi[d]||0}).wajib,y=hitungHari(a,{pindah:terisi[d]=(terisi[d]||0)+e.t.jumlah}).wajib,o={};
+      for(const id in y)if(y[id]>x[id])o[id]=y[id]-x[id];
+      masuk(d,o);
+    }
+  }
+  return tetap;
 }
 // Uang yang pindah dari Simpan/Bayar ke kantong lain pada satu hari
 function isiHari(h){
@@ -742,11 +767,14 @@ function hitungUlang(){
   hit=hitungSemua(txs);
 }
 const saldoPot=id=>hit.saldo[id]||0;
-const ringkasPot=()=>{   // Simpan/Bayar, gabungan Wajib, lalu kantong lain yang ada isinya
-  const l=[...meta.values()],w=l.filter(p=>p.grup==="wajib").reduce((s,p)=>s+saldoPot(p.id),0);
-  return [["Simpan/Bayar",saldoPot("simpan")],...(w?[["Wajib",w]]:[]),...l.filter(p=>p.grup!=="wajib"&&p.id!=="simpan"&&saldoPot(p.id)).map(p=>[p.nama,saldoPot(p.id)])];
+const potMinus=()=>[...meta.values()].filter(p=>p.id!=="simpan"&&saldoPot(p.id)<0);
+const isiWajib=l=>l.reduce((s,p)=>s+Math.max(0,saldoPot(p.id)),0);   // yang minus ditampilkan sendiri
+const tetapHari=d=>jml(hit.tetap[d]||{});
+const ringkasPot=()=>{   // Simpan/Bayar, kantong yang minus, gabungan Wajib, lalu kantong lain yang ada isinya
+  const l=[...meta.values()],w=isiWajib(l.filter(p=>p.grup==="wajib"));
+  return [["Simpan/Bayar",saldoPot("simpan")],...potMinus().map(p=>[p.nama,saldoPot(p.id)]),...(w?[["Wajib",w]]:[]),...l.filter(p=>p.grup!=="wajib"&&p.id!=="simpan"&&saldoPot(p.id)>0).map(p=>[p.nama,saldoPot(p.id)])];
 };
-const totalPot=()=>[...meta.keys()].reduce((s,id)=>s+saldoPot(id),0);
+const totalPot=()=>[...meta.keys()].reduce((s,id)=>s+saldoPot(id),0)+hit.talangan;   // uang yang benar-benar ada
 const aturanKini=()=>aturanPada(hariIni())||aturan[0]||null;
 const idAktif=()=>{const a=aturanKini();return a?[...a.wajib,...a.persen].map(x=>x.id):[];};
 const potLabel=id=>id==="bensin"?"⛽ Bensin":id==="luar"?"Di luar kantong":`${meta.get(id)?.emoji||"👝"} ${meta.get(id)?.nama||"Kantong lama"}`;
@@ -783,7 +811,9 @@ let pHari="",bukaDetail=new Set();
 const pindahIsi=d=>pindahan.find(p=>p.tgl===d)?.isi||{};
 function pindahBaris(d){
   const h=hit.hari[d];if(!h)return [];
-  const isi=isiHari(h),sudah=pindahIsi(d),ids=[...new Set([...Object.keys(isi),...Object.keys(sudah).filter(id=>!["simpan","bensin"].includes(id))])];
+  const isi=isiHari(h),sudah=pindahIsi(d);
+  for(const id in hit.tetap[d]||{})isi[id]-=hit.tetap[d][id];   // cicilan minus tidak perlu dipindah di Bank Jago
+  const ids=[...new Set([...Object.keys(isi),...Object.keys(sudah).filter(id=>!["simpan","bensin"].includes(id))])];
   return ids.map(id=>({id,isi:isi[id]||0,sudah:sudah[id]||0})).filter(x=>x.isi||x.sudah);
 }
 const beres=x=>x.isi===x.sudah;
@@ -807,6 +837,7 @@ function renderPots(){
   s+=`<section class="card"><p class="sec-title">Ceklis pindah di Bank Jago</p>
     <div class="rnav"><button data-ph="-1" aria-label="Hari sebelumnya" ${hit.hari[dkey(addDays(new Date(pHari+"T00:00"),-1))]?"":"disabled style='opacity:.4'"}>‹</button><b>${tglLabel(pHari)}</b><button data-ph="1" aria-label="Hari berikutnya" ${pHari<kini?"":"disabled style='opacity:.4'"}>›</button></div>
     ${baris.length?(w.length?cek("wajib",`📌 Wajib <small>${w.length} kantong</small>`,w)+`<details class="tbl" data-d="pw"><summary>Rincian Wajib</summary><div class="sub">${w.map(x=>cek(x.id,esc(potLabel(x.id)),[x])).join("")}</div></details>`:"")+lain.map(x=>cek(x.id,esc(potLabel(x.id)),[x])).join("")+`<div class="prow" style="border:0"><span><b>Total dari Simpan/Bayar</b></span><b>${rp(baris.reduce((t,x)=>t+x.isi,0))}</b></div>`:`<p class="insight">Belum ada yang perlu dipindahkan.</p>`}
+    ${tetapHari(pHari)?`<p class="insight" style="font-size:13px;margin-top:8px"><b>${rp(tetapHari(pHari))} tetap di Simpan/Bayar</b> untuk mencicil minus ${esc(Object.keys(hit.tetap[pHari]).map(id=>meta.get(id)?.nama||"Kantong lama").join(", "))}.</p>`:""}
     <p class="insight" style="font-size:13px;margin-top:8px">Web hanya mencatat. Uangnya kamu pindahkan sendiri.</p>${tunda.length?`<button class="link" data-tunda="${tunda[0]}">${tunda.length} hari sebelumnya belum selesai dipindah. Lihat</button>`:""}</section>`;
   // target
   const sb=saldoPot("simpan"),bl=kini.slice(0,7),nB=m=>+m.slice(0,4)*12+ +m.slice(5)-1;
@@ -816,11 +847,12 @@ function renderPots(){
   const a=aturanKini(),tot=Object.values(balances()).reduce((x,v)=>x+v,0),belum=tot-totalPot();
   s+=`<div class="stats" style="grid-template-columns:1fr 1fr"><div class="stat"><small>Total di kantong</small><b>${rp(totalPot())}</b></div><div class="stat"><small>Di luar kantong</small><b style="${belum<0?"color:var(--red)":""}">${rp(belum)}</b></div></div>`;
   if(belum<0)s+=`<p class="warn" style="margin:0 0 12px">Isi kantong lebih besar ${rp(-belum)} dari uang yang tercatat. Cek saldo awal kantong, atau catat uang yang belum masuk.</p>`;
-  const pot=p=>{const c=WARNA[p.id]||"#e2e2e6",v=saldoPot(p.id);return `<div class="pot" style="background:${c};color:${inkOn(c)};min-height:104px"><span class="e" style="font-size:26px">${esc(p.emoji)}</span><span class="n">${esc(p.nama)}</span><span class="s">${rp(v)}</span>${v<0?'<span class="p">Kelebihan pakai</span>':""}</div>`;};
-  const sp=a.persen.find(p=>p.id==="simpan");
+  const pot=p=>{const c=WARNA[p.id]||"#e2e2e6",v=saldoPot(p.id);return `<div class="pot" style="background:${c};color:${inkOn(c)};min-height:104px"><span class="e" style="font-size:26px">${esc(p.emoji)}</span><span class="n">${esc(p.nama)}</span><span class="s">${rp(v)}</span>${v<0?'<span class="p">Ditalangi Simpan/Bayar</span>':""}</div>`;};
+  const sp=a.persen.find(p=>p.id==="simpan"),mn=potMinus();
+  if(mn.length)s+=`<section class="card"><p class="sec-title">Ditalangi Simpan/Bayar</p>${mn.map(p=>{const v=-saldoPot(p.id),n=a.wajib.find(w=>w.id===p.id)?.jumlah;return prow(`${esc(p.emoji+" "+p.nama)}${n?`<br><small>dicicil ${rp(n)}/hari, lunas sekitar ${Math.ceil(v/n)} hari lagi</small>`:""}`,`<span style="color:var(--red)">${rp(-v)}</span>`);}).join("")}<p class="insight" style="font-size:13px;margin-top:8px">Selama masih minus, jatah kantong ini tetap di Simpan/Bayar.</p></section>`;
   s+=`<p class="sec-title">Saldo kantong</p><div class="pot" style="background:${WARNA.simpan};color:${inkOn(WARNA.simpan)};min-height:0"><span class="n" style="margin:0">${esc(sp.emoji)} ${esc(sp.nama)}</span><span class="s" style="font-size:22px">${rp(sb)}</span></div><div class="pots" style="margin-bottom:12px">${a.persen.filter(p=>p.id!=="simpan").map(pot).join("")}</div>`;
   const merah=v=>v<0?`<span style="color:var(--red)">${rp(v)}</span>`:rp(v);
-  s+=`<details class="card buka" data-d="wajib"><summary><span>📌 Wajib <small style="color:var(--muted)">${a.wajib.length} kantong</small></span><b>${merah(a.wajib.reduce((t,x)=>t+saldoPot(x.id),0))}</b></summary><div style="margin-top:8px">${a.wajib.map(x=>prow(`${esc(x.emoji+" "+x.nama)} <small>${rp(x.jumlah)}/hari</small>`,merah(saldoPot(x.id)))).join("")}</div></details>`;
+  s+=`<details class="card buka" data-d="wajib"><summary><span>📌 Wajib <small style="color:var(--muted)">${a.wajib.length} kantong</small></span><b>${rp(isiWajib(a.wajib))}</b></summary><div style="margin-top:8px">${a.wajib.map(x=>prow(`${esc(x.emoji+" "+x.nama)} <small>${rp(x.jumlah)}/hari</small>`,merah(saldoPot(x.id)))).join("")}</div></details>`;
   const lama=[...meta.keys()].filter(id=>!idAktif().includes(id)&&saldoPot(id));
   if(lama.length)s+=`<section class="card"><p class="sec-title">Kantong yang sudah tidak dipakai</p>${lama.map(id=>prow(esc(potLabel(id)),merah(saldoPot(id)))).join("")}</section>`;
   const rw=[...talang.map(t=>({...t,n:"Modal wajib"})),...jatah.map(t=>({...t,n:jml(t.isi)?"Jatah persentase":"Dibiarkan di Simpan/Bayar",jumlah:jml(t.isi)||t.jumlah||0}))].sort((x,y)=>(y.dibuat||0)-(x.dibuat||0));
@@ -833,8 +865,8 @@ async function talangi(d){
   const jumlah=Math.min(saldoPot("simpan"),hit.hari[d]?.kurang||0);
   if(sibuk||!store||jumlah<=0)return;
   sibuk=true;
-  const t={id:"t"+uid(),jenis:"talangan",tgl:d,jumlah,dibuat:Date.now()};
-  try{await store.save(t);const k=hit.hari[d].kurang;toast(`${rp(jumlah)} pindah ke kantong wajib.${k>0?` Masih kurang ${rp(k)}.`:""}`,{undo:[t.id]});}catch(e){gagal(e);}
+  const t={id:"t"+uid(),jenis:"talangan",tgl:d,jumlah,dibuat:Date.now()},tadi=tetapHari(d);
+  try{await store.save(t);const k=hit.hari[d].kurang,c=tetapHari(d)-tadi;toast(`${rp(jumlah)} ${c?`untuk kantong wajib, ${rp(c)} di antaranya tetap di Simpan/Bayar buat cicil minus.`:"pindah ke kantong wajib."}${k>0?` Masih kurang ${rp(k)}.`:""}`,{undo:[t.id]});}catch(e){gagal(e);}
   sibuk=false;
 }
 async function masukkanLama(){
@@ -843,7 +875,7 @@ async function masukkanLama(){
   try{for(const t of l)await store.save({...t,kantong:"simpan"});toast(`${rp(n)} masuk ke Simpan/Bayar.`);}catch(e){gagal(e);}
   sibuk=false;
 }
-const rinciJatah=(a,n)=>{const isi=bagiJatah(a,n);return a.persen.filter(p=>p.id!=="simpan"&&p.nilai).map(p=>prow(`${esc(p.emoji+" "+p.nama)} <small>${p.nilai.toLocaleString("id-ID")}%</small>`,rp(isi[p.id]||0))).join("")+prow("🏠 Tetap di Simpan/Bayar",rp(n-jml(isi)));};
+const rinciJatah=(a,n)=>{const isi=bagiJatah(a,n),c=potMinus().filter(p=>isi[p.id]).map(p=>p.nama);return a.persen.filter(p=>p.id!=="simpan"&&p.nilai).map(p=>prow(`${esc(p.emoji+" "+p.nama)} <small>${p.nilai.toLocaleString("id-ID")}%</small>`,rp(isi[p.id]||0))).join("")+prow("🏠 Tetap di Simpan/Bayar",rp(n-jml(isi)))+(c.length?`<p class="insight" style="font-size:13px;margin-top:8px">${esc(c.join(", "))} sedang minus, jadi jatahnya mencicil minus itu dulu dan uangnya tetap di Simpan/Bayar.</p>`:"");};
 // mode: semua, sebagian (angka diisi sendiri), atau biar (tidak ada yang pindah, tapi dianggap selesai)
 async function pindahJatah(mode){
   const a=aturanKini(),sisa=hit.sisaBagi;
@@ -917,9 +949,17 @@ async function lengkapiTx(t,lain){
   if(!t.kantong)t.kantong=await pilih();
   if(t.kantong&&t.tipe==="pindah"&&!t.kantongKe){t.kantongKe=await tanyaPot(t,saldo,"Pindah ke kantong mana?",t.kantong);if(!t.kantongKe)return false;}
   const dari=()=>t.kantong==="bensin"?"simpan":t.kantong;   // bensin langsung memotong Simpan/Bayar
-  while(t.kantong&&t.kantong!=="luar"&&t.jumlah>(saldo[dari()]||0)){
-    const isi=saldo[dari()]||0;
-    const j=await tanya(`<h2>Saldo kantong tidak cukup</h2>${kalimat(t)}<p class="warn">Isi kantong ${esc(potLabel(dari()))} ${isi>0?"cuma "+rp(isi):rp(isi)}, kurang ${rp(t.jumlah-isi)}.</p><div class="actions"><button class="btn sec" data-v="lain">Pilih kantong lain</button><button class="btn pri" data-v="ya">Tetap catat</button></div><button class="link" data-v="">Batal</button>`);
+  const butuh=()=>t.jumlah-(t.tipe==="pindah"&&t.kantong==="simpan"?Math.min(t.jumlah,Math.max(0,-(saldo[t.kantongKe]||0))):0);   // melunasi minus tidak memindahkan uang
+  while(t.kantong&&t.kantong!=="luar"&&butuh()>Math.max(0,saldo[dari()]||0)){
+    const isi=saldo[dari()]||0,utama=dari()==="simpan",tal=t.jumlah-Math.max(0,isi),sb=saldo.simpan||0;
+    if(!utama){
+      const nm=esc(meta.get(t.kantong)?.nama||"Kantong lama");
+      const j=await tanya(`<h2>Saldo kantong tidak cukup</h2>${kalimat(t)}<p class="insight">Isi ${nm} ${rp(isi)}. Kekurangannya bisa ditalangi Simpan/Bayar.</p>${isi>0?prow("Dari "+nm,rp(isi)):""}${prow("Ditalangi Simpan/Bayar",rp(tal))}${prow(nm+" jadi",`<span style="color:var(--red)">${rp(isi-t.jumlah)}</span>`)}${prow("Simpan/Bayar jadi",sb-tal<0?`<span style="color:var(--red)">${rp(sb-tal)}</span>`:rp(sb-tal))}${sb<tal?`<p class="warn">Simpan/Bayar juga tidak cukup, isinya ${rp(sb)}.</p>`:""}<div class="actions"><button class="btn sec" data-v="lain">Pilih kantong lain</button><button class="btn pri" data-v="ya">Talangi</button></div><button class="link" data-v="">Batal</button>`);
+      if(j==="ya")break;
+      t.kantong=j==="lain"?await pilih():"";
+      continue;
+    }
+    const j=await tanya(`<h2>Saldo kantong tidak cukup</h2>${kalimat(t)}<p class="warn">Isi kantong ${esc(potLabel(dari()))} ${isi>0?"cuma "+rp(isi):rp(isi)}, kurang ${rp(butuh()-isi)}.</p><div class="actions"><button class="btn sec" data-v="lain">Pilih kantong lain</button><button class="btn pri" data-v="ya">Tetap catat</button></div><button class="link" data-v="">Batal</button>`);
     if(j==="ya")break;
     t.kantong=j==="lain"?await pilih():"";
   }
